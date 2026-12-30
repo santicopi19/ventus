@@ -38,100 +38,72 @@
 
     var HAS_CANVAS_FILTER = "filter" in CanvasRenderingContext2D.prototype;  // not available in Safari
 
-    var TRAIL_BLUR_RATIO = 0.4;               // makes particle blur look about as strong as the overlay's smoothing
+    var BLUR_RATIO = 0.4;    // blur radius in pixels for each unit of the BLUR slider
 
     /**
-     * @returns {HTMLCanvasElement} the off-screen canvas where particle trails accumulate, matching the view's size.
+     * @returns {Number} canvas pixels per page pixel. More than 1 on high density (Retina) screens.
+     */
+    function pixelRatio() {
+        return window.devicePixelRatio || 1;
+    }
+
+    /**
+     * Sizes all layers to the view. Canvases get as many pixels as the screen really has, so they look sharp.
+     */
+    function resizeLayers() {
+        d3.selectAll("svg.fill-screen").attr("width", view.width).attr("height", view.height);
+        d3.selectAll("canvas.fill-screen")
+            .attr("width", Math.round(view.width * pixelRatio()))
+            .attr("height", Math.round(view.height * pixelRatio()))
+            .style("width", view.width + "px")
+            .style("height", view.height + "px");
+    }
+
+    function newCanvas(width, height) {
+        var canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        return canvas;
+    }
+
+    /**
+     * @returns {HTMLCanvasElement} the off-screen canvas where particle trails accumulate, matching the screen's size.
      */
     var trailCanvas = function() {
-        var canvas = document.createElement("canvas");
-        return function(size) {
-            if (canvas.width !== size.width || canvas.height !== size.height) {
-                canvas.width = size.width;
-                canvas.height = size.height;
+        var canvas = newCanvas(1, 1);
+        return function() {
+            var width = Math.round(view.width * pixelRatio()), height = Math.round(view.height * pixelRatio());
+            if (canvas.width !== width || canvas.height !== height) {
+                canvas.width = width;
+                canvas.height = height;
             }
             return canvas;
         };
     }();
 
     /**
-     * Perlin-style spatial smoothing using smoothstep interpolation on a coarse grid.
-     * Instead of a Gaussian kernel, downsamples the canvas to a grid with the specified
-     * spacing, then upsamples using Perlin's C² smoothstep (6t⁵ - 15t⁴ + 10t³).
-     * This preserves structure better than Gaussian blur — the "value noise" approach.
+     * Draws the source canvas stretched over the entire target canvas, blurred by the specified radius.
+     * @param ctx the target canvas' context.
+     * @param source the canvas to draw.
+     * @param radius the blur radius, in page pixels. Zero means no blur.
      */
-    var currentGridSpacing = 1;  // 1 = no smoothing
-
-    function perlinSmooth(ctx, w, h, spacing) {
-        if (spacing <= 1) return;
-        var imageData = ctx.getImageData(0, 0, w, h);
-        var data = imageData.data;
-
-        // Build coarse grid: average of pixels in each cell
-        var cols = Math.floor(w / spacing) + 2;
-        var rows = Math.floor(h / spacing) + 2;
-        var lastCol = Math.ceil(w / spacing) - 1, lastRow = Math.ceil(h / spacing) - 1;  // last cells with pixels
-        var grid = new Float64Array(cols * rows * 4);
-        var count = new Uint32Array(cols * rows);
-
-        for (var py = 0; py < h; py++) {
-            for (var px = 0; px < w; px++) {
-                var gi = Math.floor(px / spacing);
-                var gj = Math.floor(py / spacing);
-                var idx = (gj * cols + gi) * 4;
-                var di = (py * w + px) * 4;
-                grid[idx]     += data[di];
-                grid[idx + 1] += data[di + 1];
-                grid[idx + 2] += data[di + 2];
-                grid[idx + 3] += data[di + 3];
-                count[gj * cols + gi]++;
-            }
+    function drawBlurred(ctx, source, radius) {
+        var width = ctx.canvas.width, height = ctx.canvas.height, r = radius * pixelRatio();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        if (r > 0 && HAS_CANVAS_FILTER) {
+            ctx.filter = "blur(" + r + "px)";
+            ctx.drawImage(source, 0, 0, width, height);
+            ctx.filter = "none";
+            return;
         }
-
-        // Average grid cell values
-        for (var i = 0; i < cols * rows; i++) {
-            var c = count[i] || 1;
-            grid[i * 4]     /= c;
-            grid[i * 4 + 1] /= c;
-            grid[i * 4 + 2] /= c;
-            grid[i * 4 + 3] /= c;
+        // Without filters, shrinking the image and stretching it back gives a similar result.
+        for (; r > 1; r /= 2) {
+            var small = newCanvas(Math.max(1, Math.ceil(source.width / 2)), Math.max(1, Math.ceil(source.height / 2)));
+            small.getContext("2d").drawImage(source, 0, 0, small.width, small.height);
+            source = small;
         }
-
-        // Perlin's smoothstep: C² continuous, 6t⁵ - 15t⁴ + 10t³
-        function smoothstep(t) {
-            return t * t * t * (t * (t * 6 - 15) + 10);
-        }
-
-        // Bilinear interpolation with smoothstep on fractional position
-        for (var py = 0; py < h; py++) {
-            for (var px = 0; px < w; px++) {
-                // A cell's average belongs to the center of the cell. Using its corner would shift the image.
-                var gx = Math.max(0, Math.min((px + 0.5) / spacing - 0.5, lastCol));
-                var gy = Math.max(0, Math.min((py + 0.5) / spacing - 0.5, lastRow));
-                var ix = Math.min(Math.floor(gx), Math.max(0, lastCol - 1));
-                var iy = Math.min(Math.floor(gy), Math.max(0, lastRow - 1));
-                var fx = smoothstep(gx - ix);
-                var fy = smoothstep(gy - iy);
-
-                var i00 = (iy * cols + ix) * 4;
-                var i10 = (iy * cols + ix + 1) * 4;
-                var i01 = ((iy + 1) * cols + ix) * 4;
-                var i11 = ((iy + 1) * cols + ix + 1) * 4;
-
-                var out = (py * w + px) * 4;
-                for (var ch = 0; ch < 4; ch++) {
-                    var v00 = grid[i00 + ch];
-                    var v10 = grid[i10 + ch];
-                    var v01 = grid[i01 + ch];
-                    var v11 = grid[i11 + ch];
-                    var top = v00 + fx * (v10 - v00);
-                    var bot = v01 + fx * (v11 - v01);
-                    data[out + ch] = Math.round(top + fy * (bot - top));
-                }
-            }
-        }
-
-        ctx.putImageData(imageData, 0, 0);
+        ctx.drawImage(source, 0, 0, width, height);
     }
 
     /**
@@ -687,8 +659,9 @@
 
         // Trails accumulate on their own canvas, always sharp. Each frame is then copied to the screen, where blur is
         // applied. This way blur never feeds back into the trails, which would make them flicker and drift.
-        var g = trailCanvas(view).getContext("2d");
+        var g = trailCanvas().getContext("2d");
         var screen = d3.select("#animation").node().getContext("2d");
+        g.setTransform(pixelRatio(), 0, 0, pixelRatio(), 0, 0);  // draw using page coordinates
         g.fillStyle = fadeFillStyle;
 
         function draw() {
@@ -715,17 +688,8 @@
             });
 
             // Show the result.
-            var width = screen.canvas.width, height = screen.canvas.height;
-            screen.clearRect(0, 0, width, height);
-            if (currentBlur > 0 && HAS_CANVAS_FILTER) {
-                screen.filter = "blur(" + currentBlur * TRAIL_BLUR_RATIO + "px)";
-                screen.drawImage(g.canvas, 0, 0);
-                screen.filter = "none";
-            }
-            else {
-                screen.drawImage(g.canvas, 0, 0);
-                perlinSmooth(screen, width, height, currentGridSpacing);
-            }
+            screen.clearRect(0, 0, screen.canvas.width, screen.canvas.height);
+            drawBlurred(screen, g.canvas, currentBlur * BLUR_RATIO);
         }
 
         (function frame() {
@@ -771,10 +735,14 @@
     if (scaleCanvas) µ.clearCanvas(scaleCanvas);
     if (overlayType) {
             if (overlayType !== "off") {
-                ctx.putImageData(field.overlay, 0, 0);
-                perlinSmooth(ctx, ctx.canvas.width, ctx.canvas.height, currentGridSpacing);
+                var image = newCanvas(field.overlay.width, field.overlay.height);
+                image.getContext("2d").putImageData(field.overlay, 0, 0);
+                // The overlay is calculated every two pixels, so any blur must be enough to hide those squares.
+                drawBlurred(ctx, image, currentBlur > 0 ? Math.sqrt(1 + Math.pow(currentBlur * BLUR_RATIO, 2)) : 0);
             }
+            ctx.setTransform(pixelRatio(), 0, 0, pixelRatio(), 0, 0);
             drawGridPoints(ctx, grid, globeAgent.value());
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
         }
 
         if (grid) {
@@ -955,7 +923,7 @@
         animatorAgent.cancel();
         if (alsoClearCanvas) {
             µ.clearCanvas(d3.select("#animation").node());
-            µ.clearCanvas(trailCanvas(view));
+            µ.clearCanvas(trailCanvas());
         }
     }
 
@@ -985,7 +953,7 @@
     function init() {
         report.status("Initializing...");
 
-        d3.selectAll(".fill-screen").attr("width", view.width).attr("height", view.height);
+        resizeLayers();
 
         d3.select("#show-menu").on("click", function() {
             if (µ.isEmbeddedInIFrame()) {
@@ -1159,11 +1127,8 @@
             var brightness = d3.select("#brightness-slider").property("value");
             var contrast = d3.select("#contrast-slider").property("value");
             var blur = d3.select("#blur-slider").property("value");
-            currentBlur = +blur;
-            // Perlin spatial smoothing: slider controls grid spacing
-            var gridSpacing = Math.max(1, Math.round(+blur));
-            if (gridSpacing !== currentGridSpacing) {
-                currentGridSpacing = gridSpacing;
+            if (currentBlur !== +blur) {
+                currentBlur = +blur;
                 overlayAgent.submit(drawOverlay, fieldAgent.value(), configuration.get("overlayType"));
             }
             displayEl.style("filter", "grayscale(1) brightness(" + brightness + "%) contrast(" + contrast + "%)");
@@ -1327,14 +1292,8 @@
          * draw() to paint the current frame.
          */
         function buildCompositor(w, h) {
-            function newCanvas() {
-                var c = document.createElement("canvas");
-                c.width = w;
-                c.height = h;
-                return c;
-            }
             var hasFilter = HAS_CANVAS_FILTER;
-            var output = newCanvas(), layers = hasFilter ? newCanvas() : output;
+            var output = newCanvas(w, h), layers = hasFilter ? newCanvas(w, h) : output;
             var outputCtx = output.getContext("2d", {willReadFrequently: !hasFilter});
             var layersCtx = hasFilter ? layers.getContext("2d") : outputCtx;
             var images = {}, refreshing = null, refreshAgain = false;
@@ -1690,10 +1649,12 @@
         // Rebuild the globe when the window changes size (this includes rotating a touch device).
         d3.select(window).on("resize", _.debounce(function() {
             var size = µ.view();
-            if (size.width === view.width && size.height === view.height) return;
+            // The pixel ratio changes with the browser's zoom or when moving the window to another screen.
+            var isSameDensity = d3.select("#animation").node().width === Math.round(size.width * pixelRatio());
+            if (size.width === view.width && size.height === view.height && isSameDensity) return;
             view = size;
             stopCurrentAnimation(true);
-            d3.selectAll(".fill-screen").attr("width", view.width).attr("height", view.height);
+            resizeLayers();
             globeAgent.submit(buildGlobe, configuration.get("projection"));
         }, 250));
 

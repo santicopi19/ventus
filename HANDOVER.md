@@ -1032,11 +1032,21 @@ Para logs y estado del servicio, ver sección 15.
 
 ---
 
-### Menú actual (v0.090)
+### Sesión 32: Blur continuo y capas en resolución Retina
+
+#### 4cj. Fix: BLUR pixelado
+- `perlinSmooth()` (promedios en grilla) reemplazado por `drawBlurred()`: blur continuo para partículas y capa de color
+- `#animation` y `#overlay` tienen los píxeles reales de la pantalla (`devicePixelRatio`); antes se estiraban en Retina
+- Sin `ctx.filter` (Safari), el blur se aproxima achicando y agrandando la imagen
+- `ref-blur.md` describe el método anterior a `perlinSmooth()` y queda solo como historia
+
+---
+
+### Menú actual (v0.091)
 
 ```
 ┌──────────────────────────────────────────────┐
-│ ● CONTROL v0.090                        ▌    │
+│ ● CONTROL v0.091                        ▌    │
 ├──────────────────────────────────────────────┤
 │ MODE    [AIR]                                │
 │ PROJ    A AE CE E O S WB W3                  │
@@ -1103,7 +1113,7 @@ curl -X POST https://api.render.com/v1/services/<SERVICE_ID>/deploys
 | Archivo | Versión |
 |---------|---------|
 | `styles.css` | `v=12` |
-| `earth.js` | `v=19` |
+| `earth.js` | `v=20` |
 | `micro.js` | `v=3` |
 | `globes.js` | `v=4` |
 | `products.js` | `v=3` |
@@ -1128,6 +1138,7 @@ El panel de control muestra la versión como `v0.xxx`, donde `xxx` es el número
 | v0.080 | 77 | 4by — Limpieza del repo público |
 | v0.088 | 85 | 4cg — Pruebas y limpieza |
 | v0.090 | 87 | 4ci — Cámara en la proyección E |
+| v0.091 | 88 | 4cj — Blur continuo y Retina |
 
 ---
 

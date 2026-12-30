@@ -138,6 +138,44 @@ test("BLUR no hace parpadear ni desplaza la imagen", async (t) => {
   assert.ok(flicker < 0.08, `las partículas parpadean: ${flicker}`);
 });
 
+test("BLUR se ve continuo, sin cuadraditos, en pantallas Retina", async (t) => {
+  const context = await browser.newContext({ viewport: { width: 800, height: 600 }, deviceScaleFactor: 2 });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.goto(BASE);
+  await windReady(page);
+  // Guarda la capa nítida y la desenfoca acá, para comparar con lo que muestra la página.
+  await page.evaluate(() => {
+    const c = document.querySelector("#overlay"), g = document.createElement("canvas").getContext("2d");
+    g.canvas.width = 1600; g.canvas.height = 1200;
+    g.filter = "blur(16px)";
+    g.drawImage(c, 0, 0, 1600, 1200);
+    window.expected = g.canvas;
+  });
+  await setSlider(page, "#blur-slider", 20);
+  await page.waitForTimeout(600);
+  const result = await page.evaluate(() => {
+    const c = document.querySelector("#overlay");
+    const pixels = (source) => {
+      const g = document.createElement("canvas").getContext("2d");
+      g.canvas.width = 1600; g.canvas.height = 1200;
+      g.fillRect(0, 0, 1600, 1200);
+      g.drawImage(source, 0, 0, 1600, 1200);
+      return g.getImageData(600, 400, 400, 400).data;
+    };
+    const a = pixels(c), b = pixels(window.expected);
+    return {
+      size: [c.width, c.height],
+      css: c.getBoundingClientRect().width,
+      difference: a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length,
+    };
+  });
+  t.diagnostic(`diferencia con un blur continuo: ${result.difference.toFixed(2)}`);
+  assert.ok(result.difference < 0.3, `el blur no es continuo: ${result.difference}`);
+  assert.deepEqual(result.size, [1600, 1200]);
+  assert.equal(result.css, 800);
+});
+
 test("en la proyección E, arrastrar mueve la cámara sin deformar el mapa", async (t) => {
   const page = await open(t, "#current/wind/surface/level/equirectangular");
   const shape = () => page.evaluate(() => {
