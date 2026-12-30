@@ -1042,11 +1042,19 @@ Para logs y estado del servicio, ver sección 15.
 
 ---
 
-### Menú actual (v0.091)
+### Sesión 33: Optimizado para Chrome
+
+#### 4ck. Aclaración en el renglón de `about`
+- "optimized for Chrome", con enlace a la descarga
+- Chrome es el navegador de referencia (2026-12-30). Los caminos alternativos para Safari quedan, sin mejoras previstas
+
+---
+
+### Menú actual (v0.092)
 
 ```
 ┌──────────────────────────────────────────────┐
-│ ● CONTROL v0.091                        ▌    │
+│ ● CONTROL v0.092                        ▌    │
 ├──────────────────────────────────────────────┤
 │ MODE    [AIR]                                │
 │ PROJ    A AE CE E O S WB W3                  │
@@ -1060,7 +1068,7 @@ Para logs y estado del servicio, ver sección 15.
 │ RECORD  [REC]  00:10                         │
 │          [24][30][60][120] [LOW][MID][HIGH][ULTRA]
 │          [1x][2x][RETINA]                    │
-│ about                                        │
+│ about                   optimized for Chrome │
 │ ----------------------------------------     │
 │ ■ ONLINE 2026-06-09 18:00:00 UTC — ▌         │
 └──────────────────────────────────────────────┘
@@ -1112,7 +1120,7 @@ curl -X POST https://api.render.com/v1/services/<SERVICE_ID>/deploys
 
 | Archivo | Versión |
 |---------|---------|
-| `styles.css` | `v=12` |
+| `styles.css` | `v=13` |
 | `earth.js` | `v=20` |
 | `micro.js` | `v=3` |
 | `globes.js` | `v=4` |
@@ -1139,6 +1147,7 @@ El panel de control muestra la versión como `v0.xxx`, donde `xxx` es el número
 | v0.088 | 85 | 4cg — Pruebas y limpieza |
 | v0.090 | 87 | 4ci — Cámara en la proyección E |
 | v0.091 | 88 | 4cj — Blur continuo y Retina |
+| v0.092 | 89 | 4ck — Optimizado para Chrome |
 
 ---
 

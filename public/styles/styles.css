@@ -433,6 +433,24 @@ body {
     text-shadow: none;
 }
 
+/* Side note at the right end of a menu line */
+.term-note {
+    margin-left: auto;
+    color: #777777;
+}
+
+.term-note, .term-note a {
+    font-size: 0.75rem;
+}
+
+.term-note a {
+    color: #cccccc;
+}
+
+.term-note a:hover, .term-note a:focus {
+    color: #00ff41;
+}
+
 /* ── Term slider (retro styled) ── */
 .term-slider {
     -webkit-appearance: none;

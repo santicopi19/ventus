@@ -17,6 +17,7 @@ estética terminal retro, controles de imagen en tiempo real, captura de pantall
 - **Brillo / Contraste / Blur** — Sliders en tiempo real para ajustar la imagen
 - **Toggle de mapa** — Botón para ocultar/mostrar el mapa base
 - **Captura de pantalla (SCRSHT)** — PNG a la resolución real de la pantalla, con flash verde de confirmación
+- **Optimizado para Chrome** — En otros navegadores funciona, pero el blur puede verse peor y la grabación ser más lenta
 - **Ajustes en la URL** — Brillo, contraste, blur y escala se guardan en el enlace para compartir una vista exacta
 - **Datos siempre al día** — La página carga sola los datos nuevos cuando el servidor los tiene
 - **Grabación de pantalla (REC)** — Con `canvas.captureStream()`, sin permisos ni cursor ni panel en el video.
@@ -125,7 +126,7 @@ operado por el US National Weather Service. Se generan 4 veces al día (00, 06, 
 
 ```
 ┌──────────────────────────────────────────────┐
-│ ● CONTROL v0.091                        ▌    │
+│ ● CONTROL v0.092                        ▌    │
 ├──────────────────────────────────────────────┤
 │ MODE    [AIR]                                │
 │ PROJ    A AE CE E O S WB W3                  │
