@@ -63,13 +63,13 @@
             <!-- Terminal title bar -->
             <div class="term-title-bar">
                 <span class="term-title-dot">●</span>
-                <span class="term-title-text">CONTROL v0.080</span>
+                <span class="term-title-text">CONTROL v0.088</span>
                 <span class="term-title-cursor">▌</span>
             </div>
 
             <!-- Mode controls -->
-            <div class="term-line"><span class="term-key">MODE</span><span class="text-button" id="wind-mode-enable">[AIR]</span> <span class="text-button" id="ocean-mode-enable">[OCN]</span></div>
-            <!-- ANIM line removed -- ocean mode currents not used -->
+            <div class="term-line"><span class="term-key">MODE</span><span class="text-button" id="wind-mode-enable">[AIR]</span></div>
+            <!-- OCN mode hidden: the only ocean data available is from 2014 -->
 
             <!-- Projection -->
             <div class="term-line proj-line"><span class="term-key">PROJ</span><span class="proj text-button" id="atlantis">A</span> <span class="proj text-button" id="azimuthal_equidistant">AE</span> <span class="proj text-button" id="conic_equidistant">CE</span> <span class="proj text-button" id="equirectangular">E</span> <span class="proj text-button" id="orthographic">O</span> <span class="proj text-button" id="stereographic">S</span> <span class="proj text-button" id="waterman">WB</span> <span class="proj text-button" id="winkel3">W3</span></div>
@@ -117,12 +117,10 @@
     <script src="/libs/d3.geo/0.0.0/d3.geo.polyhedron.v0.min.js?v=2" charset="utf-8"></script>
     <script src="/libs/when/2.6.0/when.js?v=2" charset="utf-8"></script>
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" charset="utf-8"></script>
-
-    <script src="/libs/earth/1.0.0/micro.js?v=2" charset="utf-8"></script>
+    <script src="/libs/earth/1.0.0/micro.js?v=3" charset="utf-8"></script>
     <script src="/libs/earth/1.0.0/globes.js?v=3" charset="utf-8"></script>
     <script src="/libs/earth/1.0.0/products.js?v=3" charset="utf-8"></script>
-    <script src="/libs/earth/1.0.0/earth.js?v=17" charset="utf-8"></script>
+    <script src="/libs/earth/1.0.0/earth.js?v=18" charset="utf-8"></script>
 
 </body>
 </html>

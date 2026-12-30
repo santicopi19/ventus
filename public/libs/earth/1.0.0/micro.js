@@ -530,13 +530,17 @@ var µ = function() {
                 orientation: "",
                 topology: TOPOLOGY,
                 overlayType: "default",
-                showGridPoints: false
+                showGridPoints: false,
+                image: ""
             };
             coalesce(tokens[9], "").split("/").forEach(function(segment) {
                 if ((option = /^(\w+)(=([\d\-.,]*))?$/.exec(segment))) {
                     if (projectionNames.has(option[1])) {
                         result.projection = option[1];                 // non-empty alphanumeric _
                         result.orientation = coalesce(option[3], "");  // comma delimited string of numbers, or ""
+                    }
+                    else if (option[1] === "img") {
+                        result.image = coalesce(option[3], "");        // brightness,contrast,blur,scale
                     }
                 }
                 else if ((option = /^overlay=(\w+)$/.exec(segment))) {
@@ -573,7 +577,8 @@ var µ = function() {
             var proj = [attr.projection, attr.orientation].filter(isTruthy).join("=");
             var ol = !isValue(attr.overlayType) || attr.overlayType === "default" ? "" : "overlay=" + attr.overlayType;
             var grid = attr.showGridPoints ? "grid=on" : "";
-            return [dir, attr.param, attr.surface, attr.level, ol, proj, grid].filter(isTruthy).join("/");
+            var image = attr.image ? "img=" + attr.image : "";
+            return [dir, attr.param, attr.surface, attr.level, ol, proj, grid, image].filter(isTruthy).join("/");
         },
 
         /**

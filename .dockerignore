@@ -17,3 +17,4 @@ serve.sh
 scripts/logs
 scripts/setup-cron.sh
 .github
+test

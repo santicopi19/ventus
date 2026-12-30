@@ -16,8 +16,9 @@ estética terminal retro, controles de imagen en tiempo real, captura de pantall
 - **Blanco y negro** — Visualización completa en escala de grises con filtro CSS y manipulación de píxeles vía JS
 - **Brillo / Contraste / Blur** — Sliders en tiempo real para ajustar la imagen
 - **Toggle de mapa** — Botón para ocultar/mostrar el mapa base
-- **Captura de pantalla (SCRSHT)** — Con html2canvas, procesamiento Retina, manipulación de píxeles (grayscale +
-  brightness + contrast) y flash verde de confirmación
+- **Captura de pantalla (SCRSHT)** — PNG a la resolución real de la pantalla, con flash verde de confirmación
+- **Ajustes en la URL** — Brillo, contraste, blur y escala se guardan en el enlace para compartir una vista exacta
+- **Datos siempre al día** — La página carga sola los datos nuevos cuando el servidor los tiene
 - **Grabación de pantalla (REC)** — Con `canvas.captureStream()`, sin permisos ni cursor ni panel en el video.
   Exportación a MP4 (prioritario) o WebM, duración configurable (MM:SS), selector FPS (24/30/60/120) y calidad de
   bitrate (LOW/MID/HIGH)
@@ -25,6 +26,12 @@ estética terminal retro, controles de imagen en tiempo real, captura de pantall
 - **Iconos en escala de grises** — Favicon y touch icons convertidos a B/N con Python Pillow
 - **Modal ABOUT** — Información del fork con créditos, enlaces y atribuciones
 - **Scripts de automatización** — Actualización de datos GFS y servidor con cache-busting automático
+
+🧪 Pruebas
+----------
+
+`npm test` abre la página en Chrome (sin ventana) y verifica controles, captura y grabación. También corre en GitHub
+con cada push.
 
 🚀 Cómo levantar el proyecto
 ----------------------------
@@ -118,10 +125,9 @@ operado por el US National Weather Service. Se generan 4 veces al día (00, 06, 
 
 ```
 ┌──────────────────────────────────────────────┐
-│ ● CONTROL v2.4                          ▌    │
+│ ● CONTROL v0.088                        ▌    │
 ├──────────────────────────────────────────────┤
-│ MODE    [AIR] [OCN]                          │
-│ ANIM    [CURR]                               │
+│ MODE    [AIR]                                │
 │ PROJ    A AE CE E O S WB W3                  │
 │ ----------------------------------------     │
 │ VIEW    [MAP] [RST]                          │

@@ -102,6 +102,7 @@ app.get("/api/forecasts", (req, res) => {
 
 // Service status endpoint
 app.get("/api/status", (req, res) => {
+  res.set("Cache-Control", "no-store");
   const now = new Date();
   const cronHours = [4, 10, 16, 22];
   const currentHour = now.getUTCHours();
@@ -152,6 +153,9 @@ let lastGfsStart = 0;
 function runGfsUpdate() {
   if (gfsUpdateRunning) {
     console.log(`[${new Date().toISOString()}] ⏭️  GFS update already running, skipping.`);
+    return;
+  }
+  if (process.env.GFS_UPDATE === "off") {  // used by the tests
     return;
   }
   console.log(`[${new Date().toISOString()}] 🌀 Running GFS data update...`);
@@ -212,13 +216,6 @@ cron.schedule("0 0 4,10,16,22 * * *", () => {
 
 // Run on startup (with a short delay to let the server start first)
 setTimeout(() => {
-  // Migrate old data filenames (1.0 → 0.5 resolution)
-  const oldData = path.join(PUBLIC_DIR, "data", "weather", "current", "current-wind-surface-level-gfs-1.0.json");
-  const newData = path.join(PUBLIC_DIR, "data", "weather", "current", "current-wind-surface-level-gfs-0.5.json");
-  if (fs.existsSync(oldData) && !fs.existsSync(newData)) {
-    fs.copyFileSync(oldData, newData);
-    console.log(`  📋 Migrated data file: 1.0 → 0.5`);
-  }
   runGfsUpdate();
 }, 5_000);
 

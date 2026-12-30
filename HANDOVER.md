@@ -591,56 +591,7 @@ Ver sección 13 — Sesión 23 para el menú actualizado (v0.2.0).
 
 ## 6. ARQUITECTURA — CAPTURA Y GRABACIÓN
 
-### Screenshot (html2canvas)
-```
-[SCRSHT] click
-    ↓
-Oculta #details (panel de control)
-    ↓ (100ms delay)
-html2canvas(document.body, { scale: devicePixelRatio })
-    ↓
-Pixel manipulation (getImageData/putImageData):
-  - Grayscale BT.709: 0.2126R + 0.7152G + 0.0722B
-  - Brightness: gray * (value/100)
-  - Contrast: gray * cFactor + cOffset
-    ↓
-Descarga PNG
-    ↓
-Flash verde de confirmación (120ms hold → 300ms fade)
-    ↓
-Restaura #details
-```
-
-### Screen Recording (canvas.captureStream)
-```
-[REC] click
-    ↓
-Oculta #details
-    ↓
-Serializa SVGs (#map, #foreground) a Images (async)
-    ↓ (when.all resolves)
-Lee FPS seleccionado y bitrate (quality)
-    ↓
-Crea offscreen canvas + stream (captureStream @ FPS)
-    ↓
-MediaRecorder(stream, { mimeType, bitsPerSecond })
-    ↓
-Render loop (setInterval ~1/FPS ms):
-  - Timestamp → timer DOM (NO se graba)
-  - Compositing en offscreen canvas:
-    1. Fondo negro
-    2. map SVG image
-    3. overlay canvas
-    4. animation canvas
-    5. foreground SVG image
-  - Pixel manipulation (grayscale + brightness + contrast)
-    ↓
-Auto-stop después de duración configurada
-    ↓
-Descarga .mp4 o .webm
-    ↓
-Restaura #details + limpia timer
-```
+Ver `ref-capture.md`. Captura y grabación comparten un compositor de capas desde la Sesión 30; ya no se usa html2canvas.
 
 ---
 
@@ -676,7 +627,7 @@ Restaura #details + limpia timer
 6. **Cache del navegador** — Los JS/CSS tienen `?v=N` como cache-buster. Si se modifican, incrementar el nro de versión en `index.html`. O usar `serve.sh` que hace cache-busting automático.
 7. **grib2json** — Compilado manualmente en `/tmp/grib2json-0.8.0-SNAPSHOT/`. Si se borra `/tmp/`, hay que recompilarlo.
 8. **Alto FPS (120)** — A 120fps, el render loop procesa la imagen completa cada 8ms. En displays Retina grandes (2880×1800), esto puede ser intensivo para la CPU.
-9. **html2canvas con SVG** — html2canvas puede tener problemas con elementos SVG complejos. Si la captura falla, probar ocultando el mapa con [MAP] antes de capturar.
+9. **Modo océano** — `[OCN]` está oculto: los únicos datos de corrientes son de 2014. El código sigue en `earth.js`.
 10. **Oneshots con REC activo** — Si se presiona [SCRSHT] mientras se está grabando, el timer se oculta temporalmente y se restaura después de la captura. Esto está manejado.
 11. **PORT en Docker** — Render asigna `PORT=10000` por defecto en servicios Docker. No sobrescribir esta variable en `render.yaml`, o el health check falla (ver Sesión 19).
 12. **Health check de Render** — Render necesita que el servidor responda `200 OK` en `/health` para dar por bueno el deploy. Ver `server.js` y `render.yaml`.
@@ -1031,13 +982,50 @@ Para logs y estado del servicio, ver sección 15.
 
 ---
 
-### Menú actual (v0.080)
+### Sesión 30: Arreglos, datos automáticos, ajustes en la URL y pruebas
+
+#### 4bz. Fix: REC grababa una imagen congelada
+- `renderFrame()` no se volvía a pedir: el video tenía un solo cuadro y la cuenta regresiva no avanzaba
+- En `[2x]` y `[RETINA]` la imagen ocupaba solo la esquina superior izquierda
+
+#### 4ca. Fix: SCALE y BLUR
+- SCALE se aplica en cada cuadro (antes, solo al redibujar el mapa)
+- BLUR parte siempre de la capa original, así que se puede deshacer
+
+#### 4cb. `[OCN]` oculto
+- Los únicos datos de corrientes son de 2014
+
+#### 4cc. Datos nuevos sin recargar
+- La página consulta `/api/status` cada 15 s durante los primeros 5 min, después cada 5 min y al volver a la pestaña
+- No consulta si la pestaña está oculta ni recarga mientras se graba
+- Mientras haya una pestaña visible, las consultas evitan que Render duerma el servidor
+
+#### 4cd. Datos más livianos
+- `scripts/compact-grid.js`: sin espacios y con un decimal (12 MB → 2,3 MB)
+- El archivo se reemplaza de una vez, para que nadie reciba uno a medio escribir
+- Datos incluidos en el repo: 2026-12-30 12:00 UTC, ya a 0.5°. Se quitó la migración 1.0 → 0.5
+
+#### 4ce. Ajustes de imagen en la URL
+- `img=brillo,contraste,blur,escala`, por ejemplo `.../orthographic/img=150,100,2.5,1`
+- No aparece cuando todo está en los valores por defecto; `[RST]` lo quita
+
+#### 4cf. Compositor único y cambio de tamaño de ventana
+- Captura y grabación comparten `buildCompositor()`; se quitó html2canvas (ver `ref-capture.md`)
+- El mapa se adapta al cambiar el tamaño de la ventana
+
+#### 4cg. Pruebas y limpieza
+- `npm test`: 11 pruebas en Chrome real (`test/ventus.test.js`), también en GitHub Actions (`tests.yml`)
+- Eliminados `public/jp/`, `preview.png`, `preview.jpg`, `cover.png` y `natural-earth.png`
+
+---
+
+### Menú actual (v0.088)
 
 ```
 ┌──────────────────────────────────────────────┐
-│ ● CONTROL v0.080                        ▌    │
+│ ● CONTROL v0.088                        ▌    │
 ├──────────────────────────────────────────────┤
-│ MODE    [AIR] [OCN]                          │
+│ MODE    [AIR]                                │
 │ PROJ    A AE CE E O S WB W3                  │
 │ ----------------------------------------     │
 │ VIEW    [MAP] [RST]                          │
@@ -1102,8 +1090,8 @@ curl -X POST https://api.render.com/v1/services/<SERVICE_ID>/deploys
 | Archivo | Versión |
 |---------|---------|
 | `styles.css` | `v=12` |
-| `earth.js` | `v=17` |
-| `micro.js` | `v=2` |
+| `earth.js` | `v=18` |
+| `micro.js` | `v=3` |
 | `globes.js` | `v=3` |
 | `products.js` | `v=3` |
 | `d3.geo.projection.v0.min.js` | `v=2` |
@@ -1125,35 +1113,13 @@ El panel de control muestra la versión como `v0.xxx`, donde `xxx` es el número
 |---|:---:|---|
 | v0.077 | 74 | 4bv — Restaurar about modal + eliminar preview |
 | v0.080 | 77 | 4by — Limpieza del repo público |
+| v0.088 | 85 | 4cg — Pruebas y limpieza |
 
 ---
 
 ## 18. PRIORIDADES — PRÓXIMA SESIÓN
 
-Las siguientes mejoras fueron priorizadas para la próxima sesión de trabajo:
+Sin prioridades pendientes. Ventus está pensado para usarse en PC o Mac.
 
-### 🥇 #7 — WebSocket push
-- **Qué:** Cuando el cron de GFS complete una actualización, el servidor envía un evento SSE/WebSocket al frontend para que recargue los datos automáticamente
-- **Por qué:** Hoy el usuario debe recargar la página manualmente para ver datos nuevos
-- **Archivos involucrados:** `server.js`, `public/libs/earth/1.0.0/earth.js`
-- **Dependencias:** `ws` o `express-sse` (npm)
-
-### 🥇 #9 — Time-lapse server-side
-- **Qué:** Usar ffmpeg + múltiples forecast hours GFS para generar un video MP4 de la evolución del viento en X horas
-- **Por qué:** ffmpeg ya está instalado en Docker, solo falta pipeline
-- **Archivos involucrados:** `server.js`, `Dockerfile`, `scripts/update-gfs.sh`
-- **Dependencias:** ffmpeg (✅ ya instalado)
-
-### 🥇 #12 — Múltiples modelos meteorológicos
-- **Qué:** Además de GFS (NOAA), agregar otros modelos abiertos como ICON (Alemania), ERA5 (ECMWF)
-- **Por qué:** Comparar modelos, mayor precisión
-- **Archivos involucrados:** `scripts/update-gfs.sh`, `public/libs/earth/1.0.0/products.js`
-- **Nota:** Cada modelo tiene diferente resolución, formato y URL
-
-### 🥇 #14 — Mobile responsive
-- **Qué:** El panel de control ocupa mucho espacio en pantallas chicas. Hacerlo colapsable o más compacto
-- **Por qué:** Ventus no escala bien en celulares/tablets
-- **Archivos involucrados:** `public/styles/styles.css`, `public/index.html`, `public/libs/earth/1.0.0/earth.js`
-
-
-
+Ideas descartadas por ahora (2026-12-30): versión para celular, time-lapse en el servidor y otros modelos
+meteorológicos. El WebSocket se reemplazó por la consulta periódica de la Sesión 30.

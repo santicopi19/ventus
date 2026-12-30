@@ -208,7 +208,14 @@ copy_to_project() {
         echo "   Backup: $bak"
     fi
 
-    cp "$json" "$dest"
+    # Aligerar el JSON (opcional: si falla, se usa el original)
+    if command -v node &>/dev/null; then
+        node "$PROJECT_DIR/scripts/compact-grid.js" "$json" || echo "⚠️  No se pudo aligerar el JSON, se usa el original"
+    fi
+
+    # Copiar y renombrar, para que nadie reciba un archivo a medio escribir
+    cp "$json" "$dest.tmp"
+    mv "$dest.tmp" "$dest"
     echo "✅ Copiado a: $dest"
 
     # Mostrar fecha del dato

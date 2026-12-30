@@ -686,7 +686,8 @@
             // Apply canvas-level blur for smoother rendering.
             setCanvasBlur(g);
 
-            // Draw new particle trails.
+            // Draw new particle trails. Line width is read every frame so the SCALE slider responds immediately.
+            g.lineWidth = currentParticleScale;
             buckets.forEach(function(bucket, i) {
                 if (bucket.length > 0) {
                     g.beginPath();
@@ -758,6 +759,7 @@
     if (overlayType) {
             if (overlayType !== "off") {
                 ctx.putImageData(field.overlay, 0, 0);
+                perlinSmooth(ctx, ctx.canvas.width, ctx.canvas.height, currentGridSpacing);
             }
             drawGridPoints(ctx, grid, globeAgent.value());
         }
@@ -1145,43 +1147,69 @@
             var blur = d3.select("#blur-slider").property("value");
             currentBlur = +blur;
             // Perlin spatial smoothing: slider controls grid spacing
-            currentGridSpacing = Math.max(1, Math.round(+blur));
-            displayEl.style("filter", "grayscale(1) brightness(" + brightness + "%) contrast(" + contrast + "%)");
-            // Apply perlin smoothing to static canvases immediately
-            if (currentGridSpacing > 1) {
-                var overlayCanvas = d3.select("#overlay").node();
-                if (overlayCanvas) {
-                    perlinSmooth(overlayCanvas.getContext("2d"), overlayCanvas.width, overlayCanvas.height, currentGridSpacing);
-                }
+            var gridSpacing = Math.max(1, Math.round(+blur));
+            if (gridSpacing !== currentGridSpacing) {
+                currentGridSpacing = gridSpacing;
+                overlayAgent.submit(drawOverlay, fieldAgent.value(), configuration.get("overlayType"));
             }
+            displayEl.style("filter", "grayscale(1) brightness(" + brightness + "%) contrast(" + contrast + "%)");
             // Update numeric value displays
             d3.select("#brightness-value").text(brightness);
             d3.select("#contrast-value").text(contrast);
             d3.select("#blur-value").text(blur);
         }
 
-        d3.select("#brightness-slider").on("input", updateImageFilters);
-        d3.select("#contrast-slider").on("input", updateImageFilters);
-        d3.select("#blur-slider").on("input", updateImageFilters);
+        // Image settings are kept in the URL as "img=brightness,contrast,blur,scale" so a view can be shared.
+        var IMAGE_SLIDERS = [
+            {id: "#brightness-slider", value: 100},
+            {id: "#contrast-slider", value: 100},
+            {id: "#blur-slider", value: 0},
+            {id: "#particle-scale-slider", value: 1}
+        ];
 
-        // Particle scale control
-        d3.select("#particle-scale-slider").on("input", function() {
-            currentParticleScale = +d3.select(this).property("value");
+        function updateImageSettings() {
+            currentParticleScale = +d3.select("#particle-scale-slider").property("value");
             d3.select("#particle-scale-value").text(currentParticleScale.toFixed(1));
+            updateImageFilters();
+        }
+
+        function applyImageSettings(text) {
+            var values = (text || "").split(",");
+            IMAGE_SLIDERS.forEach(function(slider, i) {
+                var value = parseFloat(values[i]);
+                // The range input itself clamps values to its min and max.
+                d3.select(slider.id).property("value", _.isFinite(value) ? value : slider.value);
+            });
+            updateImageSettings();
+        }
+
+        function saveImageSettings() {
+            var values = IMAGE_SLIDERS.map(function(slider) { return +d3.select(slider.id).property("value"); });
+            var isDefault = IMAGE_SLIDERS.every(function(slider, i) { return slider.value === values[i]; });
+            var text = isDefault ? "" : values.join(",");
+            if (text !== configuration.get("image")) {
+                configuration.save({image: text});
+            }
+        }
+        var saveImageSettings_debounced = _.debounce(saveImageSettings, 400);
+
+        IMAGE_SLIDERS.forEach(function(slider) {
+            d3.select(slider.id).on("input", function() {
+                updateImageSettings();
+                saveImageSettings_debounced();
+            });
+        });
+        configuration.on("change:image", function(source, text) {
+            applyImageSettings(text);
         });
 
         d3.select("#reset-image").on("click", function() {
-            d3.select("#brightness-slider").property("value", 100);
-            d3.select("#contrast-slider").property("value", 100);
-            d3.select("#blur-slider").property("value", 0);
-            d3.select("#particle-scale-slider").property("value", 1.0);
-            currentParticleScale = 1.0;
-            d3.select("#particle-scale-value").text("1.0");
-            updateImageFilters();
+            applyImageSettings("");
+            saveImageSettings();
         });
 
         // Initialize filter
-        updateImageFilters();
+        updateImageSettings();
 
         // About modal — build content and bind handlers
         var aboutModal = d3.select("#about-modal");
@@ -1242,88 +1270,140 @@
             d3.event.stopPropagation();
         });
 
+        /**
+         * Serialize an SVG layer to an Image of the specified size. Styles that come from the page's style sheet
+         * are copied inline because the serialized image cannot see the style sheet.
+         */
+        function svgToImage(svgEl, w, h) {
+            var d = when.defer();
+            var clone = svgEl.cloneNode(true);
+            var originals = svgEl.querySelectorAll("*"), copies = clone.querySelectorAll("*");
+            for (var i = 0; i < originals.length; i++) {
+                if (originals[i].closest("defs")) {
+                    continue;  // shared shapes must keep inheriting the style of whoever uses them
+                }
+                var style = window.getComputedStyle(originals[i]);
+                ["fill", "stroke", "stroke-width"].forEach(function(name) {
+                    copies[i].style.setProperty(name, style.getPropertyValue(name));
+                });
+            }
+            // The foreground reuses the sphere defined in the map layer, so bring a copy along.
+            if (!clone.querySelector("#sphere") && document.getElementById("sphere")) {
+                var defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+                defs.appendChild(document.getElementById("sphere").cloneNode(true));
+                clone.insertBefore(defs, clone.firstChild);
+            }
+            clone.removeAttribute("style");
+            clone.removeAttribute("class");
+            clone.setAttribute("viewBox", "0 0 " + svgEl.getAttribute("width") + " " + svgEl.getAttribute("height"));
+            clone.setAttribute("width", w);
+            clone.setAttribute("height", h);
+            var svgData = new XMLSerializer().serializeToString(clone);
+            var url = URL.createObjectURL(new Blob([svgData], {type: "image/svg+xml;charset=utf-8"}));
+            var img = new Image();
+            img.onload = function() { URL.revokeObjectURL(url); d.resolve(img); };
+            img.onerror = function() { URL.revokeObjectURL(url); d.reject(new Error("Cannot render map layer")); };
+            img.src = url;
+            return d.promise;
+        }
+
+        /**
+         * Builds an object that combines the map layers, as seen on screen, onto one canvas of the specified size.
+         * Used for both screenshots and recordings. Call refresh() (async) to pick up changes in the SVG layers and
+         * draw() to paint the current frame.
+         */
+        function buildCompositor(w, h) {
+            function newCanvas() {
+                var c = document.createElement("canvas");
+                c.width = w;
+                c.height = h;
+                return c;
+            }
+            var hasFilter = "filter" in CanvasRenderingContext2D.prototype;  // not available in Safari
+            var output = newCanvas(), layers = hasFilter ? newCanvas() : output;
+            var outputCtx = output.getContext("2d", {willReadFrequently: !hasFilter});
+            var layersCtx = hasFilter ? layers.getContext("2d") : outputCtx;
+            var images = {}, refreshing = null, refreshAgain = false;
+
+            function refresh() {
+                if (refreshing) {
+                    refreshAgain = true;
+                    return refreshing;
+                }
+                refreshing = when.all([
+                    svgToImage(d3.select("#map").node(), w, h),
+                    svgToImage(d3.select("#foreground").node(), w, h)
+                ]).then(function(result) {
+                    images = {"#map": result[0], "#foreground": result[1]};
+                }).ensure(function() {
+                    refreshing = null;
+                    if (refreshAgain) {
+                        refreshAgain = false;
+                        refresh().otherwise(report.error);
+                    }
+                });
+                return refreshing;
+            }
+
+            function draw() {
+                var brightness = +d3.select("#brightness-slider").property("value");
+                var contrast = +d3.select("#contrast-slider").property("value");
+                layersCtx.fillStyle = "#000000";
+                layersCtx.fillRect(0, 0, w, h);
+                // Same stacking order as the page.
+                ["#map", "#animation", "#overlay", "#foreground"].forEach(function(id) {
+                    var layer = d3.select(id), source = images[id] || layer.node();
+                    if (!layer.classed("hidden")) {
+                        layersCtx.drawImage(source, 0, 0, w, h);
+                    }
+                });
+                if (hasFilter) {
+                    outputCtx.filter =
+                        "grayscale(1) brightness(" + brightness + "%) contrast(" + contrast + "%)";
+                    outputCtx.drawImage(layers, 0, 0);
+                    return;
+                }
+                // Fallback: same adjustment, pixel by pixel.
+                var imageData = outputCtx.getImageData(0, 0, w, h), data = imageData.data;
+                var factor = brightness / 100 * contrast / 100, offset = 128 - 128 * contrast / 100;
+                for (var i = 0; i < data.length; i += 4) {
+                    // Uint8ClampedArray clamps the result to [0, 255].
+                    data[i] = data[i+1] = data[i+2] =
+                        (0.2126 * data[i] + 0.7152 * data[i+1] + 0.0722 * data[i+2]) * factor + offset;
+                }
+                outputCtx.putImageData(imageData, 0, 0);
+            }
+
+            return {canvas: output, refresh: refresh, draw: draw};
+        }
+
         // Screenshot capture function
         function captureScreenshot() {
-            var details = d3.select("#details");
-            var wasInvisible = details.classed("invisible");
-            // Hide recording timer if visible
-            var recTimer = d3.select("#recording-timer");
-            var wasTimerVisible = !recTimer.classed("invisible");
-            if (wasTimerVisible) {
-                recTimer.classed("invisible", true);
-            }
-            // Hide the control panel and details temporarily
-            if (!wasInvisible) {
-                details.classed("invisible", true);
-            }
-            // Small delay to let DOM update before capture
-            setTimeout(function() {
-                var retinaScale = window.devicePixelRatio || 1;
-                html2canvas(document.body, {
-                    scale: retinaScale,
-                    useCORS: true,
-                    backgroundColor: "#000000",
-                    logging: false,
-                    width: window.innerWidth,
-                    height: window.innerHeight,
-                    x: window.scrollX,
-                    y: window.scrollY,
-                    scrollX: -window.scrollX,
-                    scrollY: -window.scrollY
-                }).then(function(canvas) {
-                    // Restore timer and panel visibility
-                    if (wasTimerVisible) {
-                        recTimer.classed("invisible", false);
-                    }
-                    if (!wasInvisible) {
-                        details.classed("invisible", false);
-                    }
-                    // Apply grayscale, brightness & contrast by processing pixel data directly
-                    // Pixel-level manipulation is more reliable than ctx.filter across browsers
-                    var brightness = +d3.select("#brightness-slider").property("value");
-                    var contrast = +d3.select("#contrast-slider").property("value");
-                    var ctx = canvas.getContext("2d");
-                    var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-                    var data = imageData.data;
-                    var bFactor = brightness / 100;
-                    var cFactor = contrast / 100;
-                    var cOffset = -128 * cFactor + 128;
-                    for (var i = 0; i < data.length; i += 4) {
-                        // Grayscale using luminance weights (ITU-R BT.709)
-                        var gray = 0.2126 * data[i] + 0.7152 * data[i+1] + 0.0722 * data[i+2];
-                        // Apply brightness & contrast
-                        var val = gray * bFactor * cFactor + cOffset;
-                        val = Math.min(255, Math.max(0, val));
-                        data[i] = data[i+1] = data[i+2] = val;
-                    }
-                    ctx.putImageData(imageData, 0, 0);
-                    // Trigger download
-                    var link = document.createElement("a");
-                    var pngData = canvas.toDataURL("image/png");
-                    link.download = "ventus-screenshot-" + new Date().toISOString().slice(0, 19).replace(/:/g, "-") + ".png";
-                    link.href = pngData;
-                    link.click();
+            var scale = window.devicePixelRatio || 1;
+            var compositor = buildCompositor(Math.floor(view.width * scale), Math.floor(view.height * scale));
+            compositor.refresh().then(function() {
+                compositor.draw();
+                // Trigger download
+                var link = document.createElement("a");
+                link.download = "ventus-screenshot-" + new Date().toISOString().slice(0, 19).replace(/:/g, "-") + ".png";
+                link.href = compositor.canvas.toDataURL("image/png");
+                link.click();
 
-                    // Flash confirmation after capture completes
-                    var flashEl = d3.select("#capture-flash");
-                    flashEl.classed("active", true);
-                    flashEl.classed("fade", false);
+                // Flash confirmation after capture completes
+                var flashEl = d3.select("#capture-flash");
+                flashEl.classed("active", true);
+                flashEl.classed("fade", false);
+                setTimeout(function() {
+                    flashEl.classed("fade", true);
+                    flashEl.classed("active", false);
+                    // Clean up after fade transition completes
                     setTimeout(function() {
-                        flashEl.classed("fade", true);
-                        flashEl.classed("active", false);
-                        // Clean up after fade transition completes
-                        setTimeout(function() {
-                            flashEl.classed("fade", false);
-                        }, 310);
-                    }, 120);
-                }).catch(function(err) {
-                    // Restore panel even if capture fails
-                    if (!wasInvisible) {
-                        details.classed("invisible", false);
-                    }
-                    report.error("Screenshot failed: " + err.message);
-                });
-            }, 100);
+                        flashEl.classed("fade", false);
+                    }, 310);
+                }, 120);
+            }).otherwise(function(err) {
+                report.error("Screenshot failed: " + err.message);
+            });
         }
 
         d3.select("#capture-screenshot").on("click", captureScreenshot);
@@ -1407,28 +1487,6 @@
             return ".webm";
         }
 
-        /**
-         * Serialize an SVG element to an Image that can be drawn on canvas.
-         */
-        function svgToImage(svgEl, w, h) {
-            var d = when.defer();
-            if (!svgEl) { d.resolve(null); return d.promise; }
-            try {
-                var clone = svgEl.cloneNode(true);
-                clone.removeAttribute("style");
-                clone.setAttribute("width", w);
-                clone.setAttribute("height", h);
-                var svgData = new XMLSerializer().serializeToString(clone);
-                var svgBlob = new Blob([svgData], {type: "image/svg+xml;charset=utf-8"});
-                var url = URL.createObjectURL(svgBlob);
-                var img = new Image();
-                img.onload = function() { URL.revokeObjectURL(url); d.resolve(img); };
-                img.onerror = function() { URL.revokeObjectURL(url); d.resolve(null); };
-                img.src = url;
-            } catch(e) { d.resolve(null); }
-            return d.promise;
-        }
-
         function stopRecording() {
             if (recorder && recorder.state === "recording") {
                 recorder.stop();
@@ -1471,43 +1529,22 @@
             var w = Math.floor(view.width * recScale);
             var h = Math.floor(view.height * recScale);
 
-            // Create offscreen canvas for compositing all layers at target resolution
-            var offCanvas = document.createElement("canvas");
-            offCanvas.width = w;
-            offCanvas.height = h;
-            var offCtx = offCanvas.getContext("2d", { willReadFrequently: true });
+            // Combines all layers onto an offscreen canvas at target resolution
+            var compositor = buildCompositor(w, h);
+            var refreshLayers = function() {
+                compositor.refresh().otherwise(report.error);
+            };
 
-            // Get canvas elements
-            var animCanvas = d3.select("#animation").node();
-            var overlayCanvas = d3.select("#overlay").node();
-
-            // Serialize static SVG layers to Images at target resolution (async)
-            when.all([
-                svgToImage(d3.select("#map").node(), w, h),
-                svgToImage(d3.select("#foreground").node(), w, h)
-            ]).then(function(images) {
-                if (wasInvisible) {
-                    details.classed("invisible", true);
-                }
-
-                var mapImg = images[0], fgImg = images[1];
-                var mapHidden = d3.select("#map").classed("hidden");
-                var fgHidden = d3.select("#foreground").classed("hidden");
-                var overlayHidden = d3.select("#overlay").classed("hidden");
-
-                // Read current filter values once at start
-                var brightness = +d3.select("#brightness-slider").property("value");
-                var contrast = +d3.select("#contrast-slider").property("value");
-                var bFactor = brightness / 100;
-                var cFactor = contrast / 100;
-                var cOffset = -128 * cFactor + 128;
+            compositor.refresh().then(function() {
+                // Keep the coastlines in sync if the globe is moved while recording.
+                rendererAgent.on("redraw render", refreshLayers);
 
                 var mimeType = getBestMimeType();
                 var fileExt = extensionForMime(mimeType);
 
                 var recFps = getSelectedFps();
                 // Create stream from the offscreen canvas
-                var stream = offCanvas.captureStream(recFps);
+                var stream = compositor.canvas.captureStream(recFps);
                 recordingChunks = [];
                 var recBitrate = getSelectedBitrate();
                 recorder = new MediaRecorder(stream, { mimeType: mimeType, bitsPerSecond: recBitrate });
@@ -1523,6 +1560,7 @@
                 recorder.onstop = function() {
                     recordingStarting = false;
                     renderInterval = null;
+                    rendererAgent.off("redraw render", refreshLayers);
                     if (recordingTimer) {
                         clearTimeout(recordingTimer);
                         recordingTimer = null;
@@ -1540,7 +1578,7 @@
                     var blob = new Blob(recordingChunks, { type: mimeType });
                     var url = URL.createObjectURL(blob);
                     var link = document.createElement("a");
-                    link.download = "earth-recording-" + new Date().toISOString().slice(0, 19).replace(/:/g, "-") + fileExt;
+                    link.download = "ventus-recording-" + new Date().toISOString().slice(0, 19).replace(/:/g, "-") + fileExt;
                     link.href = url;
                     link.click();
                     setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
@@ -1550,6 +1588,7 @@
                 recorder.onerror = function() {
                     recordingStarting = false;
                     renderInterval = null;
+                    rendererAgent.off("redraw render", refreshLayers);
                     if (recordingTimer) {
                         clearTimeout(recordingTimer);
                         recordingTimer = null;
@@ -1590,39 +1629,8 @@
                     var s = remaining % 60;
                     timerEl.text("REC " + (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s);
 
-                    // Fill black background
-                    offCtx.fillStyle = "#000000";
-                    offCtx.fillRect(0, 0, w, h);
-
-                    // Layer 1: map SVG (coastlines, graticule)
-                    if (mapImg && !d3.select("#map").classed("hidden")) {
-                        offCtx.drawImage(mapImg, 0, 0);
-                    }
-
-                    // Layer 2: color overlay canvas
-                    if (!d3.select("#overlay").classed("hidden")) {
-                        offCtx.drawImage(overlayCanvas, 0, 0);
-                    }
-
-                    // Layer 3: wind animation canvas (always visible)
-                    offCtx.drawImage(animCanvas, 0, 0);
-
-                    // Layer 4: foreground SVG (location marks)
-                    if (fgImg && !d3.select("#foreground").classed("hidden")) {
-                        offCtx.drawImage(fgImg, 0, 0);
-                    }
-
-                    // Apply grayscale + brightness + contrast via pixel manipulation
-                    // Grayscale MUST always be applied (CSS grayscale(1) on #display doesn't affect offscreen canvas)
-                    var imageData = offCtx.getImageData(0, 0, w, h);
-                    var data = imageData.data;
-                    for (var i = 0; i < data.length; i += 4) {
-                        var gray = 0.2126 * data[i] + 0.7152 * data[i+1] + 0.0722 * data[i+2];
-                        var val = gray * bFactor * cFactor + cOffset;
-                        val = Math.min(255, Math.max(0, val));
-                        data[i] = data[i+1] = data[i+2] = val;
-                    }
-                    offCtx.putImageData(imageData, 0, 0);
+                    compositor.draw();
+                    requestAnimationFrame(renderFrame);
                 };
 
                 // Show recording timer
@@ -1643,6 +1651,15 @@
                         recorder.stop();
                     }
                 }, durationSec * 1000);
+            }).otherwise(function(err) {
+                // Could not start: leave everything as it was before.
+                recordingStarting = false;
+                recorder = null;
+                rendererAgent.off("redraw render", refreshLayers);
+                if (!wasInvisible) {
+                    details.classed("invisible", false);
+                }
+                report.error("Recording failed: " + err.message);
             });
         }
 
@@ -1656,11 +1673,44 @@
             bindButtonToConfiguration("#" + p, {projection: p, orientation: ""}, ["projection"]);
         });
 
-        // When touch device changes between portrait and landscape, rebuild globe using the new view size.
-        d3.select(window).on("orientationchange", function() {
-            view = µ.view();
+        // Rebuild the globe when the window changes size (this includes rotating a touch device).
+        d3.select(window).on("resize", _.debounce(function() {
+            var size = µ.view();
+            if (size.width === view.width && size.height === view.height) return;
+            view = size;
+            stopCurrentAnimation(true);
+            d3.selectAll(".fill-screen").attr("width", view.width).attr("height", view.height);
             globeAgent.submit(buildGlobe, configuration.get("projection"));
-        });
+        }, 250));
+
+        // Load new weather data by itself when the server has it. Checks often at first, because a server that was
+        // asleep starts with old data and updates it within a couple of minutes.
+        var lastDataSeen = null, pageStart = Date.now();
+
+        function checkForNewData() {
+            var grids = gridAgent.value(), isRecording = recordingStarting || recorder;
+            if (document.hidden || isRecording || downloadsInProgress > 0 || !grids ||
+                configuration.get("date") !== "current" || configuration.get("param") !== "wind") {
+                return;
+            }
+            d3.json("/api/status", function(error, status) {
+                var latest = !error && status && status.lastGfsUpdate;
+                if (latest && latest !== lastDataSeen) {
+                    lastDataSeen = latest;
+                    if (new Date(latest) > grids.primaryGrid.date) {
+                        gridAgent.submit(buildGrids);
+                    }
+                }
+            });
+        }
+        (function scheduleCheck() {
+            var isStarting = Date.now() - pageStart < 5 * MINUTE;
+            setTimeout(function() {
+                checkForNewData();
+                scheduleCheck();
+            }, isStarting ? 15 * SECOND : 5 * MINUTE);
+        })();
+        d3.select(document).on("visibilitychange", checkForNewData);
     }
 
     function start() {
