@@ -8,7 +8,15 @@
 
 ## 1. CÓMO LEVANTAR EL PROYECTO
 
-### Modo más simple — un solo comando (recomendado)
+### ✅ Producción — Render.com (recomendado, datos actualizados automáticamente)
+
+**🌐 https://ventus-zhwm.onrender.com**
+
+- Web Service Docker, plan free. No requiere servidor local ni scripts manuales
+- Los datos GFS se actualizan al arrancar el servidor y cada 6 horas (server-side)
+- Deploy automático configurado para cada push a `master` (`autoDeploy: true` en `render.yaml`)
+
+### Modo local (desarrollo) — un solo comando
 ```bash
 cd "/Users/santiagocrespo/Documents/Diplo Ia 2026/clase 2 - terminal"
 ./start.sh
@@ -16,12 +24,19 @@ cd "/Users/santiagocrespo/Documents/Diplo Ia 2026/clase 2 - terminal"
 Inicia el servidor con cache-busting automático y abre el navegador. Si el servidor ya está
 corriendo, solamente abre la pestaña. También se puede hacer doble click en `start.command`.
 
-### Modo recomendado (cache-busting automático)
+### Modo local con cache-busting automático
 ```bash
 cd /Users/santiagocrespo/Documents/Diplo\ Ia\ 2026/clase\ 2\ -\ terminal
 ./serve.sh
 # Abrir http://localhost:8080
 # Usar --open para abrir automáticamente el navegador
+```
+
+### Servidor Node.js local (el mismo que corre en Render)
+```bash
+cd "/Users/santiagocrespo/Documents/Diplo Ia 2026/clase 2 - terminal"
+npm install        # solo la primera vez
+node server.js     # Express + cron, http://localhost:8080
 ```
 
 ### Opción simple (sin cache-busting)
@@ -56,12 +71,17 @@ lsof -i :8080
 ├── scripts/
 │   ├── update-gfs.sh                # Script para actualizar datos GFS (./scripts/update-gfs.sh)
 │   ├── setup-cron.sh                # Instala/remueve cron job para actualización automática cada 6h
+│   ├── grib2json/                   # grib2json precompilado + dependencias (lo usa Docker)
 │   └── logs/                        # Logs de ejecuciones automáticas del cron
+├── server.js                        # Servidor Express 4 + cron de datos GFS (el que corre en Render)
+├── Dockerfile                       # Imagen de una sola etapa: Node 20 + Java + ffmpeg + grib2json
+├── render.yaml                      # Blueprint para deploy en Render.com
+├── .dockerignore                    # Excluye archivos innecesarios del build Docker
 ├── start.sh                         # Inicia servidor o abre navegador si ya está corriendo (./start.sh)
 ├── start.command                    # Igual que start.sh, pero para doble click en Finder (mantiene Terminal abierta)
 ├── serve.sh                         # Servidor con cache-busting automático (./serve.sh)
 ├── dev-server.js                    # Servidor Express 3.x (NO USAR - incompatible)
-├── package.json                     # Dependencias npm (Express 3.x, Swig, etc.)
+├── package.json                     # Dependencias npm (express@4 + node-cron)
 ├── README.md                        # Documentación original del proyecto
 └── HANDOVER.md                      # ← ESTE DOCUMENTO
 ```
@@ -658,6 +678,9 @@ Restaura #details + limpia timer
 8. **Alto FPS (120)** — A 120fps, el render loop procesa la imagen completa cada 8ms. En displays Retina grandes (2880×1800), esto puede ser intensivo para la CPU.
 9. **html2canvas con SVG** — html2canvas puede tener problemas con elementos SVG complejos. Si la captura falla, probar ocultando el mapa con [MAP] antes de capturar.
 10. **Oneshots con REC activo** — Si se presiona [SCRSHT] mientras se está grabando, el timer se oculta temporalmente y se restaura después de la captura. Esto está manejado.
+11. **PORT en Docker** — Render asigna `PORT=10000` por defecto en servicios Docker. No sobrescribir esta variable en `render.yaml`, o el health check falla (ver Sesión 19).
+12. **Health check de Render** — Render necesita que el servidor responda `200 OK` en `/health` para dar por bueno el deploy. Ver `server.js` y `render.yaml`.
+13. **Render free tier dormido** — Si Render duerme el servicio por inactividad, el cron no corre mientras tanto. Al despertar, el servidor actualiza los datos a los 5s; hasta que termina, se ven los datos viejos incluidos en el repo.
 
 ---
 
@@ -683,7 +706,14 @@ Restaura #details + limpia timer
 
 Se instalaron las herramientas necesarias para descargar y convertir datos GFS actualizados:
 
-### Prerrequisitos instalados
+### En Render.com (producción) — automático
+- `server.js` corre `update-gfs.sh` cada 6 horas (04, 10, 16, 22 UTC) y 5s después de cada arranque
+- Timeout de 10 minutos por actualización
+- Usa el grib2json precompilado de `scripts/grib2json/`; no se compila nada durante el build
+
+### En local (desarrollo) — manual
+
+Prerrequisitos instalados (macOS):
 - **Java OpenJDK** (via Homebrew)
 - **Maven** (via Homebrew)
 - **grib2json** (compilado desde fuente: `/tmp/grib2json-0.8.0-SNAPSHOT/`)
@@ -726,9 +756,16 @@ cd "/Users/santiagocrespo/Documents/Diplo Ia 2026/clase 2 - terminal"
 ./serve.sh                                    # Servidor con cache-busting automático
 cd public && python3 -m http.server 8080      # Servidor simple (sin cache-busting)
 ./scripts/update-gfs.sh                       # Actualizar datos GFS
-./scripts/setup-cron.sh status                # Estado del cron
+node server.js                                # Servidor Node.js (Express + cron)
+./scripts/setup-cron.sh status                # Estado del cron local
 lsof -ti :8080 | xargs kill -9                # Matar servidor
 ```
+
+### Render.com (producción)
+```bash
+git push origin master                        # Push a master → deploy automático
+```
+Para logs y estado del servicio, ver sección 15.
 
 ### Cache-busters actuales:
 | Archivo | Versión |
@@ -771,6 +808,10 @@ lsof -ti :8080 | xargs kill -9                # Matar servidor
 
 #### 4av. `package.json` actualizado
 - Express 3.x → `express@^4.18.2` + `node-cron@^3.0.3`
+
+#### Otros cambios de la sesión (sin número)
+- **`.dockerignore`** (nuevo): excluye `node_modules`, `.git`, `*.md`, `dev-server.js`, `scripts/logs`, `.github`, etc. Mantiene `public/data/` para la primera carga
+- **`scripts/update-gfs.sh`** adaptado a Linux/Docker: `stat -c%s` con fallback a macOS (`-f%z`), sin `numfmt`, y detección de Java con `command -v java`
 
 ---
 
