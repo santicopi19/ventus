@@ -66,39 +66,22 @@ app.use("/health", (req, res) => {
 
 // ─── API endpoints ──────────────────────────────────────────────────────────
 
-// Manual trigger endpoint
-app.post("/update-gfs", (req, res) => {
-  runGfsUpdate();
-  res.json({ status: "triggered" });
-});
-
-// GET trigger (easier to test from browser)
-app.get("/api/update-gfs", (req, res) => {
-  runGfsUpdate();
-  res.json({ status: "triggered" });
-});
-
-// Screenshot upload — client captures, server hosts
-app.post("/api/screenshot", express.json({ limit: "50mb" }), (req, res) => {
-  try {
-    const dataUri = req.body.image;
-    if (!dataUri) return res.status(400).json({ error: "No image data" });
-
-    const base64Data = dataUri.replace(/^data:image\/png;base64,/, "");
-    const now = new Date();
-    const ts = now.toISOString().replace(/[:.]/g, "-").slice(0, 19);
-    const dir = path.join(PUBLIC_DIR, "screenshots");
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    const filename = `ventus-${ts}.png`;
-    fs.writeFileSync(path.join(dir, filename), base64Data, "base64");
-
-    console.log(`  📸 Screenshot saved: ${filename}`);
-    res.json({ url: `/screenshots/${filename}`, filename });
-  } catch (e) {
-    console.error("  ❌ Screenshot error:", e.message);
-    res.status(500).json({ error: e.message });
+// Manual triggers (public, so they are limited: one update at a time, with a cooldown)
+function triggerGfsUpdate(req, res) {
+  if (gfsUpdateRunning) {
+    return res.status(202).json({ status: "already-running" });
   }
-});
+  const waitMs = lastGfsStart + GFS_TRIGGER_COOLDOWN_MS - Date.now();
+  if (waitMs > 0) {
+    const retryAfter = Math.ceil(waitMs / 1000);
+    res.set("Retry-After", String(retryAfter));
+    return res.status(429).json({ status: "too-soon", retryAfterSeconds: retryAfter });
+  }
+  runGfsUpdate();
+  res.json({ status: "triggered" });
+}
+app.post("/update-gfs", triggerGfsUpdate);
+app.get("/api/update-gfs", triggerGfsUpdate);
 
 // List forecast files available
 app.get("/api/forecasts", (req, res) => {
@@ -162,7 +145,15 @@ app.get("/api/status", (req, res) => {
 
 // ─── GFS Data Update ───────────────────────────────────────────────────────
 
+const GFS_TRIGGER_COOLDOWN_MS = 30 * 60 * 1000;
+let gfsUpdateRunning = false;
+let lastGfsStart = 0;
+
 function runGfsUpdate() {
+  if (gfsUpdateRunning) {
+    console.log(`[${new Date().toISOString()}] ⏭️  GFS update already running, skipping.`);
+    return;
+  }
   console.log(`[${new Date().toISOString()}] 🌀 Running GFS data update...`);
 
   // Check if script exists (may not be present during local dev without Java)
@@ -170,6 +161,9 @@ function runGfsUpdate() {
     console.warn("  ⚠️  update-gfs.sh not found, skipping.");
     return;
   }
+
+  gfsUpdateRunning = true;
+  lastGfsStart = Date.now();
 
   const proc = exec(`bash "${UPDATE_SCRIPT}"`, {
     cwd: __dirname,
@@ -185,6 +179,7 @@ function runGfsUpdate() {
   proc.stderr.on("data", (d) => process.stderr.write(d));
 
   proc.on("exit", (code) => {
+    gfsUpdateRunning = false;
     if (code === 0) {
       // Extract date from output
       const dateMatch = output.match(/📅 Fecha del dato: (.+)/);
@@ -200,6 +195,7 @@ function runGfsUpdate() {
   });
 
   proc.on("error", (err) => {
+    gfsUpdateRunning = false;
     console.error(`[${new Date().toISOString()}] ❌ GFS update error:`, err.message);
   });
 }

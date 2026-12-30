@@ -65,7 +65,6 @@ Archivo: `public/libs/earth/1.0.0/earth.js` — Líneas 1260-1355
             val = gray * (brightness/100) * (contrast/100) + (-128*cFactor + 128)
             R = G = B = clamp(val, 0, 255)
       → Descarga PNG vía <a download>
-      → POST /api/screenshot (upload a servidor)
       → Flash verde (120ms hold → 300ms fade)
 ```
 
@@ -78,9 +77,8 @@ d3.select("#capture-screenshot").on("click", captureScreenshot);  // línea 1355
 - **html2canvas** — CDN: `https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js`
 - Cargado en `<head>` de index.html (script tag)
 
-### Screenshot upload a servidor (POST /api/screenshot)
-Después del download local, envía el PNG en base64 al endpoint `/api/screenshot`
-que lo guarda en `public/screenshots/` y devuelve URL compartible.
+### Privacidad
+La captura solo se descarga en el equipo del usuario. Desde v0.080 no se envía al servidor.
 
 ---
 
@@ -176,5 +174,4 @@ d3.selectAll(".rec-quality").on("click", ...)    // Quality selector (línea 137
 | `public/index.html` | Botones SCRSHT, REC, FPS, calidad, timer, flash |
 | `public/styles/styles.css` | `.rec-duration-input`, `.rec-fps-group`, `.recording-active`, `#recording-timer` |
 | `public/libs/earth/1.0.0/earth.js` | `captureScreenshot()` (1260), `toggleRecording()` (1460), auxiliares |
-| `server.js` | `POST /api/screenshot` — guarda screenshot en servidor |
 | `public/about.html` | Página estática de ABOUT (hipervínculo) |

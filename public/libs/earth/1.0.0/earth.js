@@ -962,12 +962,6 @@
         });
     }
 
-    function reportSponsorClick(type) {
-        if (ga) {
-            ga("send", "event", "sponsor", type);
-        }
-    }
-
     /**
      * Registers all event handlers to bind components and page elements together. There must be a cleaner
      * way to accomplish this...
@@ -975,19 +969,11 @@
     function init() {
         report.status("Initializing...");
 
-        d3.select("#sponsor-link")
-            .attr("target", µ.isEmbeddedInIFrame() ? "_new" : null)
-            .on("click", reportSponsorClick.bind(null, "click"))
-            .on("contextmenu", reportSponsorClick.bind(null, "right-click"))
-        d3.select("#sponsor-hide").on("click", function() {
-            d3.select("#sponsor").classed("invisible", true);
-        });
-
         d3.selectAll(".fill-screen").attr("width", view.width).attr("height", view.height);
 
         d3.select("#show-menu").on("click", function() {
             if (µ.isEmbeddedInIFrame()) {
-                window.open("http://earth.nullschool.net/" + window.location.hash, "_blank");
+                window.open(window.location.href, "_blank");
             }
             else {
                 d3.select("#menu").classed("invisible", !d3.select("#menu").classed("invisible"));
@@ -1317,18 +1303,6 @@
                     link.download = "ventus-screenshot-" + new Date().toISOString().slice(0, 19).replace(/:/g, "-") + ".png";
                     link.href = pngData;
                     link.click();
-
-                    // Also upload to server for sharing
-                    var xhr = new XMLHttpRequest();
-                    xhr.open("POST", "/api/screenshot", true);
-                    xhr.setRequestHeader("Content-Type", "application/json");
-                    xhr.onload = function() {
-                        if (xhr.status === 200) {
-                            var resp = JSON.parse(xhr.responseText);
-                            console.log("📸 Screenshot shared:", resp.url);
-                        }
-                    };
-                    xhr.send(JSON.stringify({ image: pngData }));
 
                     // Flash confirmation after capture completes
                     var flashEl = d3.select("#capture-flash");

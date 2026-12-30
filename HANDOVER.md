@@ -18,7 +18,7 @@
 
 ### Modo local (desarrollo) — un solo comando
 ```bash
-cd "/Users/santiagocrespo/Documents/Diplo Ia 2026/clase 2 - terminal"
+cd ruta/a/ventus
 ./start.sh
 ```
 Inicia el servidor con cache-busting automático y abre el navegador. Si el servidor ya está
@@ -26,7 +26,7 @@ corriendo, solamente abre la pestaña. También se puede hacer doble click en `s
 
 ### Modo local con cache-busting automático
 ```bash
-cd /Users/santiagocrespo/Documents/Diplo\ Ia\ 2026/clase\ 2\ -\ terminal
+cd ruta/a/ventus
 ./serve.sh
 # Abrir http://localhost:8080
 # Usar --open para abrir automáticamente el navegador
@@ -34,14 +34,14 @@ cd /Users/santiagocrespo/Documents/Diplo\ Ia\ 2026/clase\ 2\ -\ terminal
 
 ### Servidor Node.js local (el mismo que corre en Render)
 ```bash
-cd "/Users/santiagocrespo/Documents/Diplo Ia 2026/clase 2 - terminal"
+cd ruta/a/ventus
 npm install        # solo la primera vez
 node server.js     # Express + cron, http://localhost:8080
 ```
 
 ### Opción simple (sin cache-busting)
 ```bash
-cd /Users/santiagocrespo/Documents/Diplo\ Ia\ 2026/clase\ 2\ -\ terminal/public
+cd ruta/a/ventus/public
 python3 -m http.server 8080
 # Luego abrir http://localhost:8080
 ```
@@ -721,7 +721,7 @@ Prerrequisitos instalados (macOS):
 ### Comando único (recomendado)
 
 ```bash
-cd /Users/santiagocrespo/Documents/Diplo\ Ia\ 2026/clase\ 2\ -\ terminal
+cd ruta/a/ventus
 ./scripts/update-gfs.sh
 ```
 
@@ -736,7 +736,7 @@ cd /Users/santiagocrespo/Documents/Diplo\ Ia\ 2026/clase\ 2\ -\ terminal
 Usar `serve.sh` (recomendado) — incluye cache-busting con timestamp dinámico.
 
 ```bash
-cd /Users/santiagocrespo/Documents/Diplo\ Ia\ 2026/clase\ 2\ -\ terminal
+cd ruta/a/ventus
 ./serve.sh
 ```
 
@@ -751,7 +751,7 @@ Si se usa `python3 -m http.server`, incrementar `?v=N` en los script/link tags d
 ## 12. COMANDOS ÚTILES
 
 ```bash
-cd "/Users/santiagocrespo/Documents/Diplo Ia 2026/clase 2 - terminal"
+cd ruta/a/ventus
 ./start.sh                                    # Iniciar + abrir navegador
 ./serve.sh                                    # Servidor con cache-busting automático
 cd public && python3 -m http.server 8080      # Servidor simple (sin cache-busting)
@@ -911,6 +911,7 @@ Para logs y estado del servicio, ver sección 15.
 - Límite: 50MB por request
 - El frontend envía automáticamente cada captura al servidor después del download local
 - Útil para compartir capturas via URL permanente
+- ⚠️ **Eliminado en la Sesión 29** (subía las capturas sin avisar y aceptaba archivos de cualquiera)
 
 #### 4bk. API de pronósticos (timelapse foundation)
 - **Archivos:** `server.js`
@@ -1009,11 +1010,32 @@ Para logs y estado del servicio, ver sección 15.
 
 ---
 
-### Menú actual (v0.077)
+### Sesión 29: Privacidad, endpoints y limpieza
+
+#### 4bw. Capturas solo locales
+- **Archivos:** `server.js`, `public/libs/earth/1.0.0/earth.js`, `ref-capture.md`
+- `[SCRSHT]` ya no sube la imagen al servidor; solo la descarga
+- Eliminado `POST /api/screenshot`
+
+#### 4bx. Límite a la actualización manual + dependencias
+- **Archivos:** `server.js`, `package.json`, `package-lock.json`
+- Una sola actualización GFS a la vez (también para el cron y el arranque)
+- `/api/update-gfs` y `/update-gfs`: espera mínima de 30 min desde la última; antes responden `429`
+- `npm audit fix` y `node-cron` 3 → 4
+
+#### 4by. Limpieza del repo público
+- Eliminados `startup.sh`, el log de prueba y el workflow de GitHub Pages (los paths root-relative no funcionan ahí)
+- Quitados de `index.html` el bloque "sponsor" y los `hreflang` que apuntaban a earth.nullschool.net
+- `.gitignore`: notas personales (`Library/`), copias locales del handover, logs y capturas
+- Rutas personales e ID del servicio de Render quitados de este documento
+
+---
+
+### Menú actual (v0.080)
 
 ```
 ┌──────────────────────────────────────────────┐
-│ ● CONTROL v0.077                        ▌    │
+│ ● CONTROL v0.080                        ▌    │
 ├──────────────────────────────────────────────┤
 │ MODE    [AIR] [OCN]                          │
 │ PROJ    A AE CE E O S WB W3                  │
@@ -1042,7 +1064,8 @@ Ventus Server (Express 4 + node-cron)
 ├── GET  /              → Sirve index.html
 ├── GET  /health*       → Health check (catch-all, tolera trailing spaces)
 ├── GET  /api/status    → Estado del servidor (JSON)
-├── GET  /api/update-gfs → Trigger manual de actualización GFS
+├── GET  /api/forecasts → Lista de archivos de datos
+├── GET  /api/update-gfs → Trigger manual de actualización GFS (máx. 1 cada 30 min)
 ├── POST /update-gfs    → Trigger manual (alternativo)
 ├── Static: /public/*   → Archivos del frontend (CSS, JS, datos)
 └── Cron: 0 0 4,10,16,22 * * * → update-gfs.sh (cada 6h)
@@ -1063,13 +1086,13 @@ render login
 render services list
 
 # Ver logs en vivo
-render logs --resources srv-d8k672v7f7vs73c00mv0 --tail
+render logs --resources <SERVICE_ID> --tail
 
 # Ver estado del servicio
-render services update srv-d8k672v7f7vs73c00mv0 --health-check-path "/health"
+render services update <SERVICE_ID> --health-check-path "/health"
 
 # Triggear deploy manual
-curl -X POST https://api.render.com/v1/services/srv-d8k672v7f7vs73c00mv0/deploys
+curl -X POST https://api.render.com/v1/services/<SERVICE_ID>/deploys
 ```
 
 ---
@@ -1079,7 +1102,7 @@ curl -X POST https://api.render.com/v1/services/srv-d8k672v7f7vs73c00mv0/deploys
 | Archivo | Versión |
 |---------|---------|
 | `styles.css` | `v=12` |
-| `earth.js` | `v=16` |
+| `earth.js` | `v=17` |
 | `micro.js` | `v=2` |
 | `globes.js` | `v=3` |
 | `products.js` | `v=3` |
@@ -1100,7 +1123,8 @@ El panel de control muestra la versión como `v0.xxx`, donde `xxx` es el número
 
 | Versión panel | Cambio # | Último cambio |
 |---|:---:|---|
-| v0.077 | 74 | 4by — Restaurar about modal + eliminar preview |
+| v0.077 | 74 | 4bv — Restaurar about modal + eliminar preview |
+| v0.080 | 77 | 4by — Limpieza del repo público |
 
 ---
 

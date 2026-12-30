@@ -5,3 +5,9 @@ target
 scratch
 private
 *.iml
+# Notas y copias personales
+Library/
+HANDOVER.local*.md
+# Generados
+scripts/logs/
+public/screenshots/
