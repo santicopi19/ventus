@@ -1019,11 +1019,24 @@ Para logs y estado del servicio, ver sección 15.
 
 ---
 
-### Menú actual (v0.088)
+### Sesión 31: Blur estable y cámara en la proyección E
+
+#### 4ch. Fix: BLUR parpadeaba y se corría
+- Las estelas se acumulan nítidas en un canvas aparte (`trailCanvas`); el blur se aplica solo al mostrarlas
+- `perlinSmooth()` ubica cada promedio en el centro de su celda (antes en la esquina: corría la imagen media celda)
+
+#### 4ci. Proyección E: arrastrar mueve la cámara
+- El mapa se desplaza como una hoja plana, sin rotar la proyección ni deformarse (`equirectangular()` en `globes.js`)
+- En la URL, `equirectangular=lon,lat,escala` indica la coordenada del centro de la pantalla
+- El centro de la pantalla siempre queda sobre el mapa. Las otras proyecciones siguen rotando
+
+---
+
+### Menú actual (v0.090)
 
 ```
 ┌──────────────────────────────────────────────┐
-│ ● CONTROL v0.088                        ▌    │
+│ ● CONTROL v0.090                        ▌    │
 ├──────────────────────────────────────────────┤
 │ MODE    [AIR]                                │
 │ PROJ    A AE CE E O S WB W3                  │
@@ -1090,9 +1103,9 @@ curl -X POST https://api.render.com/v1/services/<SERVICE_ID>/deploys
 | Archivo | Versión |
 |---------|---------|
 | `styles.css` | `v=12` |
-| `earth.js` | `v=18` |
+| `earth.js` | `v=19` |
 | `micro.js` | `v=3` |
-| `globes.js` | `v=3` |
+| `globes.js` | `v=4` |
 | `products.js` | `v=3` |
 | `d3.geo.projection.v0.min.js` | `v=2` |
 | `d3.geo.polyhedron.v0.min.js` | `v=2` |
@@ -1114,6 +1127,7 @@ El panel de control muestra la versión como `v0.xxx`, donde `xxx` es el número
 | v0.077 | 74 | 4bv — Restaurar about modal + eliminar preview |
 | v0.080 | 77 | 4by — Limpieza del repo público |
 | v0.088 | 85 | 4cg — Pruebas y limpieza |
+| v0.090 | 87 | 4ci — Cámara en la proyección E |
 
 ---
 

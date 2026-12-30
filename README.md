@@ -125,7 +125,7 @@ operado por el US National Weather Service. Se generan 4 veces al día (00, 06, 
 
 ```
 ┌──────────────────────────────────────────────┐
-│ ● CONTROL v0.088                        ▌    │
+│ ● CONTROL v0.090                        ▌    │
 ├──────────────────────────────────────────────┤
 │ MODE    [AIR]                                │
 │ PROJ    A AE CE E O S WB W3                  │

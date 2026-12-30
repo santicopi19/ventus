@@ -233,6 +233,63 @@ var globes = function() {
         return newGlobe({
             newProjection: function() {
                 return d3.geo.equirectangular().rotate(currentPosition()).precision(0.1);
+            },
+
+            // This map behaves like a flat sheet seen by a camera: dragging moves the camera (the projection's
+            // translation) and never the projection's rotation, so the map keeps its shape. The orientation string
+            // is the coordinate at the center of the screen and the scale: "lon,lat,scale".
+
+            // Position of the camera as [degrees east of the map's central meridian, latitude].
+            camera: [0, 0],
+
+            // Moves the camera, keeping the center of the screen over the map.
+            lookAt: function(Δλ, φ, view) {
+                var projection = this.projection, degree = projection.scale() * Math.PI / 180;  // pixels per degree
+                this.camera = [µ.clamp(Δλ, -179.99, 179.99), µ.clamp(φ, -90, 90)];
+                this.view = view;
+                projection.translate([
+                    view.width / 2 - this.camera[0] * degree,
+                    view.height / 2 + this.camera[1] * degree
+                ]);
+            },
+
+            // Height of the map on screen as if it were centered. Unlike bounds(), it does not change when dragging.
+            visibleHeight: function(view) {
+                return Math.min(view.height, this.projection.scale() * Math.PI);
+            },
+
+            orientation: function(o, view) {
+                var projection = this.projection, λ0 = -projection.rotate()[0];
+                if (µ.isValue(o)) {
+                    var parts = o.split(","), λ = parseFloat(parts[0]), φ = parseFloat(parts[1]);
+                    var scale = parseFloat(parts[2]), extent = this.scaleExtent(), isValid = isFinite(λ) && isFinite(φ);
+                    projection.scale(isFinite(scale) ? µ.clamp(scale, extent[0], extent[1]) : this.fit(view));
+                    this.lookAt(isValid ? µ.floorMod(λ - λ0 + 180, 360) - 180 : 0, isValid ? φ : 0, view);
+                    return this;
+                }
+                var center = µ.floorMod(λ0 + this.camera[0] + 180, 360) - 180;
+                // Enough decimals to avoid a visible jump when the orientation is saved and applied again.
+                return [+center.toFixed(4), +this.camera[1].toFixed(4), +projection.scale().toFixed(2)].join(",");
+            },
+
+            manipulator: function(startMouse) {
+                var globe = this, start = this.camera;
+                return {
+                    move: function(mouse, scale) {
+                        var degree = scale * Math.PI / 180;  // pixels per degree
+                        globe.projection.scale(scale);
+                        if (mouse) {
+                            globe.lookAt(
+                                start[0] - (mouse[0] - startMouse[0]) / degree,
+                                start[1] + (mouse[1] - startMouse[1]) / degree,
+                                globe.view);
+                        }
+                        else {
+                            globe.lookAt(globe.camera[0], globe.camera[1], globe.view);  // zoom on the center
+                        }
+                    },
+                    end: function() {}
+                };
             }
         });
     }

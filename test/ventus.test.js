@@ -78,9 +78,15 @@ test("la página carga sin errores", async (t) => {
 
 test("SCALE cambia el grosor al instante", async (t) => {
   const page = await open(t);
+  await page.evaluate(() => {
+    const stroke = CanvasRenderingContext2D.prototype.stroke;
+    CanvasRenderingContext2D.prototype.stroke = function (...args) {
+      window.lastLineWidth = this.lineWidth;
+      return stroke.apply(this, args);
+    };
+  });
   await setSlider(page, "#particle-scale-slider", 5);
-  await page.waitForFunction(() =>
-    document.querySelector("#animation").getContext("2d").lineWidth === 5, null, { timeout: 2000 });
+  await page.waitForFunction(() => window.lastLineWidth === 5, null, { timeout: 2000 });
 });
 
 test("BLUR se puede deshacer", async (t) => {
@@ -92,6 +98,85 @@ test("BLUR se puede deshacer", async (t) => {
   await setSlider(page, "#blur-slider", 0);
   await page.waitForTimeout(500);
   assert.equal(await overlayHash(page), original);
+});
+
+test("BLUR no hace parpadear ni desplaza la imagen", async (t) => {
+  const page = await open(t);
+  const centroid = () => page.evaluate(() => {
+    const c = document.querySelector("#overlay"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    let sx = 0, sy = 0, n = 0;
+    for (let i = 3; i < d.length; i += 4) {
+      const p = (i - 3) / 4;
+      sx += d[i] * (p % c.width); sy += d[i] * ((p / c.width) | 0); n += d[i];
+    }
+    return [sx / n, sy / n];
+  });
+  const sharp = await centroid();
+  await setSlider(page, "#blur-slider", 20);
+  await page.waitForTimeout(2500);
+  const blurred = await centroid();
+  t.diagnostic(`desplazamiento: ${blurred.map((v, i) => (v - sharp[i]).toFixed(2))} px`);
+  blurred.forEach((v, i) => assert.ok(Math.abs(v - sharp[i]) < 1, `la capa se corrió ${v - sharp[i]} px`));
+
+  // Cuánto cambia la capa de partículas de un cuadro al siguiente, en relación con su brillo.
+  const flicker = await page.evaluate(async () => {
+    const c = document.querySelector("#animation"), g = c.getContext("2d");
+    const grab = () => g.getImageData(c.width / 2 - 100, c.height / 2 - 100, 200, 200).data;
+    const changes = [];
+    let last = grab();
+    for (let n = 0; n < 24; n++) {
+      await new Promise((r) => setTimeout(r, 40));
+      const now = grab();
+      let difference = 0, total = 0;
+      for (let i = 3; i < now.length; i += 4) { difference += Math.abs(now[i] - last[i]); total += now[i]; }
+      changes.push(difference / Math.max(total, 1));
+      last = now;
+    }
+    return Math.max(...changes);
+  });
+  t.diagnostic(`cambio máximo entre cuadros: ${(flicker * 100).toFixed(1)}%`);
+  assert.ok(flicker < 0.08, `las partículas parpadean: ${flicker}`);
+});
+
+test("en la proyección E, arrastrar mueve la cámara sin deformar el mapa", async (t) => {
+  const page = await open(t, "#current/wind/surface/level/equirectangular");
+  const shape = () => page.evaluate(() => {
+    const box = document.querySelector("#sphere").getBBox();
+    // Trazo de las costas relativo al mapa, redondeado: no debe cambiar al mover la cámara.
+    const points = document.querySelector(".coastline").getAttribute("d").match(/-?[\d.]+,-?[\d.]+/g).slice(0, 3000)
+      .map((p) => p.split(",").map(Number)).map(([x, y]) => [x - box.x, y - box.y]);
+    return { x: box.x, y: box.y, width: box.width, height: box.height, points };
+  });
+  const before = await shape();
+  await page.mouse.move(400, 300);
+  await page.mouse.down();
+  await page.mouse.move(460, 330, { steps: 5 });
+  await page.mouse.move(500, 370, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForFunction(() => /equirectangular=/.test(location.hash), null, { timeout: 4000 });
+  await windReady(page);
+  const after = await shape();
+  const near = (a, b, tolerance = 0.5) => assert.ok(Math.abs(a - b) <= tolerance, `${a} ≠ ${b}`);
+  near(after.x - before.x, 100);
+  near(after.y - before.y, 70);
+  near(after.width, before.width);
+  near(after.height, before.height);
+  assert.equal(after.points.length, before.points.length);
+  after.points.forEach((p, i) => { near(p[0], before.points[i][0]); near(p[1], before.points[i][1]); });
+
+  // La vista se recupera desde el enlace, y el zoom mantiene el centro.
+  const other = await open(t, new URL(page.url()).hash);
+  const box = await other.evaluate(() => { const b = document.querySelector("#sphere").getBBox(); return [b.x, b.y]; });
+  near(box[0], after.x, 2);
+  near(box[1], after.y, 2);
+  const center = () => other.url().match(/equirectangular=([-\d.]+),([-\d.]+),([\d.]+)/).slice(1).map(Number);
+  const [lon, lat, scale] = center();
+  await other.mouse.move(400, 300);
+  await other.mouse.wheel(0, -300);
+  await other.waitForFunction((s) => +location.hash.match(/equirectangular=[^,]+,[^,]+,([\d.]+)/)[1] > s, scale, { timeout: 4000 });
+  near(center()[0], lon, 0.02);
+  near(center()[1], lat, 0.02);
+  assert.deepEqual(page.errors.concat(other.errors), []);
 });
 
 test("los ajustes se guardan en la URL y se recuperan", async (t) => {

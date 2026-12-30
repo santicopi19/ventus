@@ -36,12 +36,23 @@
     var log = µ.log();
     var currentBlur = 0;
 
+    var HAS_CANVAS_FILTER = "filter" in CanvasRenderingContext2D.prototype;  // not available in Safari
+
+    var TRAIL_BLUR_RATIO = 0.4;               // makes particle blur look about as strong as the overlay's smoothing
+
     /**
-     * Applies the current blur value to a canvas 2D context before drawing.
+     * @returns {HTMLCanvasElement} the off-screen canvas where particle trails accumulate, matching the view's size.
      */
-    function setCanvasBlur(ctx) {
-        ctx.filter = currentBlur > 0 ? "blur(" + currentBlur + "px)" : "none";
-    }
+    var trailCanvas = function() {
+        var canvas = document.createElement("canvas");
+        return function(size) {
+            if (canvas.width !== size.width || canvas.height !== size.height) {
+                canvas.width = size.width;
+                canvas.height = size.height;
+            }
+            return canvas;
+        };
+    }();
 
     /**
      * Perlin-style spatial smoothing using smoothstep interpolation on a coarse grid.
@@ -59,6 +70,7 @@
         // Build coarse grid: average of pixels in each cell
         var cols = Math.floor(w / spacing) + 2;
         var rows = Math.floor(h / spacing) + 2;
+        var lastCol = Math.ceil(w / spacing) - 1, lastRow = Math.ceil(h / spacing) - 1;  // last cells with pixels
         var grid = new Float64Array(cols * rows * 4);
         var count = new Uint32Array(cols * rows);
 
@@ -93,10 +105,11 @@
         // Bilinear interpolation with smoothstep on fractional position
         for (var py = 0; py < h; py++) {
             for (var px = 0; px < w; px++) {
-                var gx = px / spacing;
-                var gy = py / spacing;
-                var ix = Math.min(Math.floor(gx), cols - 2);
-                var iy = Math.min(Math.floor(gy), rows - 2);
+                // A cell's average belongs to the center of the cell. Using its corner would shift the image.
+                var gx = Math.max(0, Math.min((px + 0.5) / spacing - 0.5, lastCol));
+                var gy = Math.max(0, Math.min((py + 0.5) / spacing - 0.5, lastRow));
+                var ix = Math.min(Math.floor(gx), Math.max(0, lastCol - 1));
+                var iy = Math.min(Math.floor(gy), Math.max(0, lastRow - 1));
                 var fx = smoothstep(gx - ix);
                 var fy = smoothstep(gy - iy);
 
@@ -532,7 +545,8 @@
         var projection = globe.projection;
         var bounds = globe.bounds(view);
         // How fast particles move on the screen (arbitrary value chosen for aesthetics).
-        var velocityScale = bounds.height * primaryGrid.particles.velocityScale;
+        var mapHeight = globe.visibleHeight ? globe.visibleHeight(view) : bounds.height;
+        var velocityScale = mapHeight * primaryGrid.particles.velocityScale;
 
         var columns = [];
         var point = [];
@@ -671,20 +685,18 @@
             });
         }
 
-        var g = d3.select("#animation").node().getContext("2d");
-        g.lineWidth = currentParticleScale;
+        // Trails accumulate on their own canvas, always sharp. Each frame is then copied to the screen, where blur is
+        // applied. This way blur never feeds back into the trails, which would make them flicker and drift.
+        var g = trailCanvas(view).getContext("2d");
+        var screen = d3.select("#animation").node().getContext("2d");
         g.fillStyle = fadeFillStyle;
 
         function draw() {
             // Fade existing particle trails.
             var prev = g.globalCompositeOperation;
             g.globalCompositeOperation = "destination-in";
-            g.filter = "none";
             g.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
             g.globalCompositeOperation = prev;
-
-            // Apply canvas-level blur for smoother rendering.
-            setCanvasBlur(g);
 
             // Draw new particle trails. Line width is read every frame so the SCALE slider responds immediately.
             g.lineWidth = currentParticleScale;
@@ -702,10 +714,19 @@
                 }
             });
 
-            g.filter = "none";
+            // Show the result.
+            var width = screen.canvas.width, height = screen.canvas.height;
+            screen.clearRect(0, 0, width, height);
+            if (currentBlur > 0 && HAS_CANVAS_FILTER) {
+                screen.filter = "blur(" + currentBlur * TRAIL_BLUR_RATIO + "px)";
+                screen.drawImage(g.canvas, 0, 0);
+                screen.filter = "none";
+            }
+            else {
+                screen.drawImage(g.canvas, 0, 0);
+                perlinSmooth(screen, width, height, currentGridSpacing);
+            }
         }
-
-        var smoothFrameSkip = 0;
 
         (function frame() {
             try {
@@ -715,14 +736,6 @@
                 }
                 evolve();
                 draw();
-                // Perlin-style spatial smoothing on the animation canvas
-                if (currentGridSpacing > 1) {
-                    smoothFrameSkip++;
-                    if (smoothFrameSkip % 3 === 0) {  // Every 3rd frame for perf
-                        var animCanvas = d3.select("#animation").node();
-                        perlinSmooth(animCanvas.getContext("2d"), animCanvas.width, animCanvas.height, currentGridSpacing);
-                    }
-                }
                 setTimeout(frame, FRAME_RATE);
             }
             catch (e) {
@@ -942,6 +955,7 @@
         animatorAgent.cancel();
         if (alsoClearCanvas) {
             µ.clearCanvas(d3.select("#animation").node());
+            µ.clearCanvas(trailCanvas(view));
         }
     }
 
@@ -1319,7 +1333,7 @@
                 c.height = h;
                 return c;
             }
-            var hasFilter = "filter" in CanvasRenderingContext2D.prototype;  // not available in Safari
+            var hasFilter = HAS_CANVAS_FILTER;
             var output = newCanvas(), layers = hasFilter ? newCanvas() : output;
             var outputCtx = output.getContext("2d", {willReadFrequently: !hasFilter});
             var layersCtx = hasFilter ? layers.getContext("2d") : outputCtx;
